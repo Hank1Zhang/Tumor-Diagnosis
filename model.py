@@ -2,31 +2,24 @@ import torch
 import torch.nn as nn
 from torchvision.models.resnet import resnet18
 import torch.nn.functional as F
-# from mmcv.ops import DeformConv2dPack
-# from  torchvision.ops import DeformConv2d
 
 class MyFusionModel(nn.Module):
     def __init__(self, base_model):
         super(MyFusionModel, self).__init__()
-        self.base_model = base_model  # 你的原始模型，如 MyModel()
+        self.base_model = base_model
         
-        # 可学习融合权重（初始化为0，训练时自动更新）
         self.weights = nn.Parameter(torch.zeros(2))  
 
     def forward(self, images, features, external_output_B=None):
-        # base_model得到方法A的预测，假设是分类logits
-        output_A = self.base_model(images, features)  # 假设返回形状为 (batch, num_classes)
+        output_A = self.base_model(images, features)
 
         if external_output_B is not None:
-            # 权重归一化，保证和为1
-            w = F.softmax(self.weights, dim=0)  # [w_A, w_B]
+            w = F.softmax(self.weights, dim=0)
 
-            # 融合两个结果
             fused_output = w[0] * output_A + w[1] * external_output_B
 
             return fused_output
         else:
-            # 只用方法A预测
             return output_A
             print('only use A')
 
@@ -52,10 +45,10 @@ class CA_Module(nn.Module):
         return out
 
 
-class classfiler_1(nn.Module):#没加放射学特征
+class classfiler_1(nn.Module):
     def __init__(self):
         super(classfiler_1, self).__init__()
-        self.avgpool = nn.AdaptiveAvgPool2d((1, 1))  # output size = (1, 1)
+        self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
         self.fc = nn.Sequential(nn.Linear(1280, 640), nn.ReLU(), nn.Linear(640, 2))
         self.ca1 = CA_Module(256)
         self.ca2 = CA_Module(512)
@@ -72,10 +65,10 @@ class classfiler_1(nn.Module):#没加放射学特征
         out = self.fc(c5)
         return out
 
-class classfiler_2(nn.Module):#加了放射学特征（cat）
+class classfiler_2(nn.Module):
     def __init__(self):
         super(classfiler_2, self).__init__()
-        self.avgpool = nn.AdaptiveAvgPool2d((1, 1))  # output size = (1, 1)
+        self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
         self.fc = nn.Sequential(nn.Linear(1365, 640), nn.ReLU(), nn.Linear(640, 2))
         self.ca1 = CA_Module(256)
         self.ca2 = CA_Module(512)
@@ -89,11 +82,6 @@ class classfiler_2(nn.Module):#加了放射学特征（cat）
 
         all = self.avgpool(torch.cat([c1, c2, c3], 1))
         c5 = torch.flatten(all, 1)
-
-        # MinMax 归一化到 [0, 1]
-        # min_vals = c5.min(dim=1, keepdim=True).values
-        # max_vals = c5.max(dim=1, keepdim=True).values
-        # c5 = (c5 - min_vals) / (max_vals - min_vals + 1e-6)  # 避免除0
 
         c5 = torch.cat((c5, features), dim=1)
         
@@ -121,7 +109,7 @@ class GSA_Module(nn.Module):
 
         g1 = self.gate(x)
         g2 = F.adaptive_avg_pool2d(torch.sigmoid(g1), 1)
-        g3 = self.output(g2.repeat(1, c, 1, 1) * sal)  #.unsqueeze(1)
+        g3 = self.output(g2.repeat(1, c, 1, 1) * sal)
         return g3
 
 
@@ -177,10 +165,8 @@ class DSAModule(nn.Module):
 
     def forward(self, x):
         c1 = self.dcn1(x)
-        # torch.mean(x,1).unsqueeze(1)
         avgout = self.conv1(torch.mean(c1, 1).unsqueeze(1))
         o1 = avgout * c1
-        # torch.max(x, dim=1, keepdim=True)
         maxout = self.conv2(torch.max(c1, 1)[0].unsqueeze(1))
         o2 = maxout * c1
 
@@ -221,11 +207,11 @@ class MyModel(nn.Module):
         super(MyModel, self).__init__()
         self.base_model = resnet18(pretrained=True)
         self.base_layers = list(self.base_model.children())
-        self.layer0 = nn.Sequential(*self.base_layers[:3])  # 64*128*128
-        self.layer1 = nn.Sequential(*self.base_layers[3:5])  # 64*64*64
-        self.layer2 = self.base_layers[5]  # 128  *32*32
-        self.layer3 = self.base_layers[6]  # 256 *16*16
-        self.layer4 = self.base_layers[7]  # 512 *8*8
+        self.layer0 = nn.Sequential(*self.base_layers[:3])
+        self.layer1 = nn.Sequential(*self.base_layers[3:5])
+        self.layer2 = self.base_layers[5]
+        self.layer3 = self.base_layers[6]
+        self.layer4 = self.base_layers[7]
 
         self.conv2 = nn.Sequential(nn.Conv2d(512, 512, 3, 1, 1), nn.GroupNorm(16, 512),
                                    nn.ReLU(inplace=True),
@@ -264,7 +250,6 @@ class MyModel(nn.Module):
                                  nn.Conv2d(128, 1, 1))
 
         self.classfer = classfiler_1()
-        #self.classfer = classfiler_2()
         
         self.g1 = GSA(512)
         self.g2 = GSA(256)
@@ -277,31 +262,30 @@ class MyModel(nn.Module):
 
 
     def forward(self, x, features):
-        layer0 = self.layer0(x)  # 64
-        layer1 = self.layer1(layer0)  # 64
-        layer2 = self.layer2(layer1)  # 128
-        layer3 = self.layer3(layer2)  # 256
-        layer4 = self.layer4(layer3)  # 512
+        layer0 = self.layer0(x)
+        layer1 = self.layer1(layer0)
+        layer2 = self.layer2(layer1)
+        layer3 = self.layer3(layer2)
+        layer4 = self.layer4(layer3)
 
-        up1 = self.up1(self.g1(layer4)) #256
-        ffm1 = torch.cat([self.g2(layer3), up1], dim=1) #512
-        ffm1 = self.sa1(self.conv2(ffm1)) #512
+        up1 = self.up1(self.g1(layer4))
+        ffm1 = torch.cat([self.g2(layer3), up1], dim=1)
+        ffm1 = self.sa1(self.conv2(ffm1))
 
-        #classfiler = self.classfer(layer3, layer4, ffm1, features)
         classfiler = self.classfer(layer3, layer4, ffm1)
 
-        up2 = self.up2(ffm1) #128
-        ffm2 = torch.cat([self.g3(layer2), up2], dim=1) #256
-        ffm2 = self.sa2(self.conv3(ffm2)) #256
+        up2 = self.up2(ffm1)
+        ffm2 = torch.cat([self.g3(layer2), up2], dim=1)
+        ffm2 = self.sa2(self.conv3(ffm2))
 
-        up3 = self.up3(ffm2) #64
-        ffm3 = torch.cat([self.g4(layer1), up3], dim=1) #128
-        ffm3 = self.conv4(ffm3) #128
+        up3 = self.up3(ffm2)
+        ffm3 = torch.cat([self.g4(layer1), up3], dim=1)
+        ffm3 = self.conv4(ffm3)
 
-        up4 = self.up4(ffm3)    #64
-        ffm4 = torch.cat([self.g5(layer0), up4], dim=1)     #128
-        out = self.conv5(ffm4)      #128
-        out = self.out(out)   #1
+        up4 = self.up4(ffm3)
+        ffm4 = torch.cat([self.g5(layer0), up4], dim=1)
+        out = self.conv5(ffm4)
+        out = self.out(out)
 
         return classfiler, out
 
@@ -310,11 +294,11 @@ class MyModel_upgrade_AG(nn.Module):
         super(MyModel_upgrade_AG, self).__init__()
         self.base_model = resnet18(pretrained=True)
         self.base_layers = list(self.base_model.children())
-        self.layer0 = nn.Sequential(*self.base_layers[:3])  # 64*128*128
-        self.layer1 = nn.Sequential(*self.base_layers[3:5])  # 64*64*64
-        self.layer2 = self.base_layers[5]  # 128  *32*32
-        self.layer3 = self.base_layers[6]  # 256 *16*16
-        self.layer4 = self.base_layers[7]  # 512 *8*8
+        self.layer0 = nn.Sequential(*self.base_layers[:3])
+        self.layer1 = nn.Sequential(*self.base_layers[3:5])
+        self.layer2 = self.base_layers[5]
+        self.layer3 = self.base_layers[6]
+        self.layer4 = self.base_layers[7]
 
         self.conv2 = nn.Sequential(nn.Conv2d(512, 512, 3, 1, 1), nn.GroupNorm(16, 512),
                                    nn.ReLU(inplace=True),
@@ -364,30 +348,30 @@ class MyModel_upgrade_AG(nn.Module):
 
 
     def forward(self, x):
-        layer0 = self.layer0(x)  # 64
-        layer1 = self.layer1(layer0)  # 64
-        layer2 = self.layer2(layer1)  # 128
-        layer3 = self.layer3(layer2)  # 256
-        layer4 = self.layer4(layer3)  # 512
+        layer0 = self.layer0(x)
+        layer1 = self.layer1(layer0)
+        layer2 = self.layer2(layer1)
+        layer3 = self.layer3(layer2)
+        layer4 = self.layer4(layer3)
 
-        up1 = self.up1(layer4) #256
-        ffm1 = torch.cat([self.ag1(up1, layer3), up1], dim=1) #512
-        ffm1 = self.sa1(self.conv2(ffm1)) #512
+        up1 = self.up1(layer4)
+        ffm1 = torch.cat([self.ag1(up1, layer3), up1], dim=1)
+        ffm1 = self.sa1(self.conv2(ffm1))
 
         classfiler = self.classfer(layer3, layer4, ffm1)
 
-        up2 = self.up2(ffm1) #128
-        ffm2 = torch.cat([self.ag2(up2, layer2), up2], dim=1) #256
-        ffm2 = self.sa2(self.conv3(ffm2)) #256
+        up2 = self.up2(ffm1)
+        ffm2 = torch.cat([self.ag2(up2, layer2), up2], dim=1)
+        ffm2 = self.sa2(self.conv3(ffm2))
 
-        up3 = self.up3(ffm2) #64
-        ffm3 = torch.cat([self.ag3(up3, layer1), up3], dim=1)  #128
-        ffm3 = self.conv4(ffm3) #128
+        up3 = self.up3(ffm2)
+        ffm3 = torch.cat([self.ag3(up3, layer1), up3], dim=1)
+        ffm3 = self.conv4(ffm3)
 
-        up4 = self.up4(ffm3)    #64
-        ffm4 = torch.cat([self.ag4(up4, layer0), up4], dim=1) #128
-        out = self.conv5(ffm4)     #128
-        out = self.out(out)  #1
+        up4 = self.up4(ffm3)
+        ffm4 = torch.cat([self.ag4(up4, layer0), up4], dim=1)
+        out = self.conv5(ffm4)
+        out = self.out(out)
 
         return classfiler, out
 

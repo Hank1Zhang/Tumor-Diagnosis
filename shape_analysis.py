@@ -23,20 +23,20 @@ class MethodBShapePCA:
         self.max_clusters = max_clusters
         self.random_state = random_state
 
-        # classifier and oversampler
+
         self.model = RandomForestClassifier(
             class_weight='balanced',
             random_state=self.random_state
         )
         self.smote = SMOTE(random_state=self.random_state)
 
-        # will be filled in preprocess
-        self.pca_features = None  # shape (N_samples, num_pca_components)
-        self.labels = None        # shape (N_samples,)
+
+        self.pca_features = None
+        self.labels = None
         self.aligned_shapes = None
         self.cluster_labels = None
 
-    # ---------- private helpers ----------
+
     def _load_mask(self, path):
         mask = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
         if mask is None:
@@ -44,7 +44,7 @@ class MethodBShapePCA:
         contours = find_contours(mask, 0.5)
         if not contours:
             return None
-        # take largest contour
+
         return max(contours, key=lambda x: x.shape[0]).astype(np.float32)
 
     def _resample_contour(self, contour):
@@ -56,7 +56,7 @@ class MethodBShapePCA:
     def _align_principal(self, shape):
         pca = PCA(n_components=2).fit(shape)
         comps = pca.components_
-        # ensure consistent orientation
+
         if comps[0,0] < 0:
             comps *= -1
         rot = comps.T
@@ -65,11 +65,11 @@ class MethodBShapePCA:
         return aligned
 
     def _proto_procrustes(self, reference, source):
-        # Procrustes alignment
+
         _, aligned, _ = procrustes(reference, source)
-        # principal axis alignment after Procrustes
+
         aligned_pca = self._align_principal(aligned)
-        # if PCA-based y-variance larger than original, flip y
+
         if np.cov(aligned_pca.T)[1,1] > np.cov(aligned.T)[1,1]:
             aligned_pca[:,1] *= -1
         return aligned_pca.flatten()
@@ -94,11 +94,11 @@ class MethodBShapePCA:
         return np.array(shapes), np.array(labels)
 
     def _cluster_shapes(self, aligned):
-        # hierarchical clustering on flattened shapes
+
         flat = aligned.reshape(len(aligned), -1)
         dist = pdist(flat, lambda u,v: np.linalg.norm(u-v))
         Z = linkage(dist, method='ward')
-        # find optimal k by maximizing inter-centroid variance
+
         variances = []
         for k in range(2, self.max_clusters+1):
             lbl = fcluster(Z, k, criterion='maxclust')
@@ -128,19 +128,19 @@ class MethodBShapePCA:
         y = np.hstack(labs)
         return X, y
 
-    # ---------- public interface ----------
+
     def preprocess_and_extract_features(self):
-        # load raw shapes and labels
+
         shapes, labels = self._load_all_shapes()
         if len(shapes)==0:
             raise RuntimeError("No shapes loaded from masks.")
-        # align all shapes via Procrustes + PCA
+
         ref = shapes[0]
         aligned = np.array([self._proto_procrustes(ref, s) for s in shapes])
         self.aligned_shapes = aligned.reshape(len(aligned), self.num_points, 2)
-        # cluster shapes
+
         self.cluster_labels = self._cluster_shapes(aligned)
-        # PCA features per cluster
+
         X, y = self._calculate_pca_features(aligned, self.cluster_labels, labels)
         self.pca_features = X
         self.labels = y
@@ -149,21 +149,21 @@ class MethodBShapePCA:
     def train(self, train_indices=None, test_indices=None):
         if self.pca_features is None or self.labels is None:
             raise RuntimeError("Call preprocess_and_extract_features first.")
-        # select subset
+
         if train_indices is not None:
             X_train = self.pca_features[train_indices]
             y_train = self.labels[train_indices]
         else:
             X_train, y_train = self.pca_features, self.labels
-        # balance
+
         X_res, y_res = self.smote.fit_resample(X_train, y_train)
-        # fit RF
+
         self.model.fit(X_res, y_res)
-        # debug report
+
         y_pred = self.model.predict(X_train)
         print("[MethodBShapePCA] Training Report:")
         print(classification_report(y_train, y_pred))
-        # optional test report
+
         if test_indices is not None:
             X_test = self.pca_features[test_indices]
             y_test = self.labels[test_indices]
@@ -200,32 +200,30 @@ class MethodBShapePCA:
 
 
 def main():
-    """主函数：运行前三个步骤"""
-    # 数据集路径
+
+
     dataset_path = r"D:\1.dataset\16.BenignMagDiagnosis"
     
-    print("=== 开始运行MethodBShapePCA前三个步骤 ===")
-    print(f"数据集路径: {dataset_path}")
+    print("=== Starting MethodBShapePCA first three steps ===")
+    print(f"Dataset path: {dataset_path}")
     
-    # 初始化MethodBShapePCA
+
     method = MethodBShapePCA(dataset_path=dataset_path)
     
-    # 第一步：形状轮廓提取
-    print("\n步骤1: 形状轮廓提取 (_load_all_shapes)")
+    print("\nStep 1: Shape contour extraction (_load_all_shapes)")
     try:
         shapes, labels = method._load_all_shapes()
-        print(f"成功加载 {len(shapes)} 个形状轮廓")
-        print(f"良性样本数量: {np.sum(labels == 0)}")
-        print(f"恶性样本数量: {np.sum(labels == 1)}")
-        print(f"每个轮廓的点数: {shapes[0].shape if len(shapes) > 0 else 'N/A'}")
+        print(f"Successfully loaded {len(shapes)} shape contours")
+        print(f"Number of benign samples: {np.sum(labels == 0)}")
+        print(f"Number of malignant samples: {np.sum(labels == 1)}")
+        print(f"Points per contour: {shapes[0].shape if len(shapes) > 0 else 'N/A'}")
     except Exception as e:
-        print(f"形状轮廓提取失败: {e}")
+        print(f"Shape contour extraction failed: {e}")
         return
     
-    # 第二步：形状对齐标准化
-    print("\n步骤2: 形状对齐标准化 (_proto_procrustes)")
+    print("\nStep 2: Shape alignment and standardization (Procrustes + PCA)")
     try:
-        ref = shapes[0]  # 使用第一个形状作为参考
+        ref = shapes[0]
         aligned_shapes = []
         for i, shape in enumerate(shapes):
             aligned = method._proto_procrustes(ref, shape)
@@ -234,42 +232,41 @@ def main():
                 print(f"  样本 {i+1}: 对齐后形状维度 {aligned.shape}")
         
         aligned_shapes = np.array(aligned_shapes)
-        print(f"完成 {len(aligned_shapes)} 个形状的对齐标准化")
-        print(f"对齐后形状数组维度: {aligned_shapes.shape}")
+        print(f"Shape alignment completed, aligned shape array dimensions: {aligned_shapes.shape}")
+        print(f"Reference shape selection: first shape (index 0)")
         
-        # 重新整形为 (N, num_points, 2) 格式
         method.aligned_shapes = aligned_shapes.reshape(len(aligned_shapes), method.num_points, 2)
         
     except Exception as e:
-        print(f"形状对齐标准化失败: {e}")
+        print(f"Shape alignment failed: {e}")
         return
     
-    # 第三步：形状聚类分析
-    print("\n步骤3: 形状聚类分析 (_cluster_shapes)")
+    print("\nStep 3: Shape clustering analysis (hierarchical clustering)")
     try:
         cluster_labels = method._cluster_shapes(aligned_shapes)
         method.cluster_labels = cluster_labels
         
         unique_clusters = np.unique(cluster_labels)
-        print(f"聚类完成，共分为 {len(unique_clusters)} 个簇")
+        print(f"Clustering completed, cluster labels array length: {len(cluster_labels)}")
+        print(f"Number of clusters: {len(np.unique(cluster_labels))}")
+        print(f"Sample count per cluster: {np.bincount(cluster_labels)}")
         
-        # 显示每个簇的样本数量
         for cluster_id in unique_clusters:
             cluster_count = np.sum(cluster_labels == cluster_id)
             cluster_benign = np.sum((cluster_labels == cluster_id) & (labels == 0))
             cluster_malignant = np.sum((cluster_labels == cluster_id) & (labels == 1))
-            print(f"  簇 {cluster_id}: {cluster_count} 个样本 (良性: {cluster_benign}, 恶性: {cluster_malignant})")
+            print(f"  Cluster {cluster_id}: {cluster_count} samples (benign: {cluster_benign}, malignant: {cluster_malignant})")
             
     except Exception as e:
-        print(f"形状聚类分析失败: {e}")
+        print(f"Shape clustering failed: {e}")
         return
     
-    print("\n=== 前三个步骤完成 ===")
-    print("\n结果摘要:")
-    print(f"- 总样本数: {len(shapes)}")
-    print(f"- 轮廓点数: {method.num_points}")
-    print(f"- 聚类数量: {len(unique_clusters)}")
-    print(f"- 对齐形状维度: {method.aligned_shapes.shape}")
+    print("\n=== First three steps completed ===")
+    print("\nResults summary:")
+    print(f"- Total samples: {len(shapes)}")
+    print(f"- Contour points: {method.num_points}")
+    print(f"- Number of clusters: {len(unique_clusters)}")
+    print(f"- Aligned shape dimensions: {method.aligned_shapes.shape}")
 
 
 if __name__ == "__main__":

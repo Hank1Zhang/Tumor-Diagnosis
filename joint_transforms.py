@@ -74,7 +74,7 @@ class RandomHorizontallyFlip(object):
 
 class FreeScale(object):
     def __init__(self, size):
-        self.size = tuple(reversed(size))  # size: (h, w)
+        self.size = tuple(reversed(size))
 
     def __call__(self, img, mask):
         assert img.size == mask.size
@@ -128,7 +128,7 @@ class RandomSizedCrop(object):
                 return img.resize((self.size, self.size), Image.BILINEAR), mask.resize((self.size, self.size),
                                                                                        Image.NEAREST)
 
-        # Fallback
+
         scale = Scale(self.size)
         crop = CenterCrop(self.size)
         return crop(*scale(img, mask))

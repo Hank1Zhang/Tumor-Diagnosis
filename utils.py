@@ -37,16 +37,6 @@ def dice_coef(output, target):
            (output.sum() + target.sum() + smooth)
 
 class AutomaticWeightedLoss(nn.Module):
-    """automatically weighted multitask loss
-    Params：
-        num: int，the number of loss
-        x: multitask loss
-    Examples：
-        loss1=1
-        loss2=2
-        awl = AutomaticWeightedLoss(2)
-        loss_sum = awl(loss1, loss2)
-    """
     def __init__(self, num=2):
         super(AutomaticWeightedLoss, self).__init__()
         params = torch.ones(num, requires_grad=True)
@@ -136,13 +126,13 @@ def crf_refine(img, annos):
     def _sigmoid(x):
         return 1 / (1 + np.exp(-x))
 
-    # img and annos should be np array with data type uint8
+
 
     EPSILON = 1e-8
 
-    M = 2  # salient or not
+    M = 2
     tau = 1.05
-    # Setup the CRF model
+
     d = dcrf.DenseCRF2D(img.shape[1], img.shape[0], M)
 
     anno_norm = annos / 255.
@@ -159,7 +149,7 @@ def crf_refine(img, annos):
     d.addPairwiseGaussian(sxy=3, compat=3)
     d.addPairwiseBilateral(sxy=60, srgb=5, rgbim=img, compat=5)
 
-    # Do the inference
+
     infer = np.array(d.inference(1)).astype('float32')
     res = infer[1, :]
 
@@ -180,33 +170,18 @@ def create_lr_scheduler(optimizer,
         warmup_epochs = 0
 
     def f(x):
-        """
-        根据step数返回一个学习率倍率因子，
-        注意在训练开始之前，pytorch会提前调用一次lr_scheduler.step()方法
-        """
         if warmup is True and x <= (warmup_epochs * num_step):
             alpha = float(x) / (warmup_epochs * num_step)
-            # warmup过程中lr倍率因子从warmup_factor -> 1
+
             return warmup_factor * (1 - alpha) + alpha
         else:
-            # warmup后lr倍率因子从1 -> 0
-            # 参考deeplab_v2: Learning rate policy
+
             return (1 - (x - warmup_epochs * num_step) / ((epochs - warmup_epochs) * num_step)) ** 0.9
 
     return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=f)
 
 
 def get_scheduler(optimizer, opt):
-    """Return a learning rate scheduler
-    Parameters:
-        optimizer          -- the optimizer of the network
-        opt (option class) -- stores all the experiment flags; needs to be a subclass of BaseOptions．　
-                              opt.lr_policy is the name of learning rate policy: linear | step | plateau | cosine
-    For 'linear', we keep the same learning rate for the first <opt.n_epochs> epochs
-    and linearly decay the rate to zero over the next <opt.n_epochs_decay> epochs.
-    For other schedulers (step, plateau, and cosine), we use the default PyTorch schedulers.
-    See https://pytorch.org/docs/stable/optim.html for more details.
-    """
     if opt == 'linear':
         def lambda_rule(epoch):
             lr_l = 1.0 - max(0, epoch + 1 - 90) / float(90 + 1)
@@ -239,7 +214,7 @@ def structure_loss(pred, mask):
     return (wbce+wiou).mean()
 
 
-#loss2u = LossNet(F.sigmoid(output), mask)
+
 
 class LossNet(torch.nn.Module):
     def __init__(self, resize=True):
